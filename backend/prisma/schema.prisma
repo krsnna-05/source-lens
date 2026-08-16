@@ -40,6 +40,7 @@ model Repository {
   createdAt          DateTime           @default(now()) @map("created_at")
   updatedAt          DateTime           @updatedAt @map("updated_at")
   files              IndexedFile[]
+  chunks             Chunk[]
   user               User               @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, owner, name], name: "uq_repositories_user_owner_name")
@@ -56,8 +57,28 @@ model IndexedFile {
   content      String
   indexedAt    DateTime   @map("indexed_at")
   repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  chunks       Chunk[]
 
   @@map("indexed_files")
+}
+
+model Chunk {
+  id           String      @id @default(uuid())
+  repositoryId String      @map("repository_id")
+  fileId       String      @map("file_id")
+  content      String
+  filePath     String      @map("file_path")
+  language     String
+  chunkType    String      @map("chunk_type")
+  startLine    Int         @map("start_line")
+  endLine      Int         @map("end_line")
+  createdAt    DateTime    @default(now()) @map("created_at")
+  repository   Repository  @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  file         IndexedFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@index([repositoryId])
+  @@index([fileId])
+  @@map("chunks")
 }
 
 enum RepositoryProvider {
