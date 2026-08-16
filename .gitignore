@@ -103,3 +103,9 @@ docker-compose.override.yml
 
 # Ollama
 ollama_data/
+
+# Turborepo
+.turbo/
+
+# pnpm local store
+.pnpm-store/

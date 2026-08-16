@@ -1,9 +1,17 @@
+packages:
+  - "frontend"
+  - "backend"
+
 allowBuilds:
-  '@prisma/engines': set this to true or false
+  "@prisma/engines": true
   esbuild: true
   msgpackr-extract: true
-  prisma: set this to true or false
+  onnxruntime-node: true
+  prisma: true
+  protobufjs: true
+  sharp: true
   tree-sitter: true
   tree-sitter-javascript: true
   tree-sitter-python: true
   tree-sitter-typescript: true
+  unrs-resolver: true

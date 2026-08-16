@@ -42,12 +42,15 @@ services:
     environment:
       PORT: 8000
       NODE_ENV: development
+      CI: "true"
       DATABASE_URL: postgresql://sourcelens:sourcelens_dev@postgres:5432/sourcelens_db
       REDIS_URL: redis://redis:6379/0
       OLLAMA_BASE_URL: http://host.docker.internal:11434
     volumes:
-      - ./backend:/app:Z
-      - /app/node_modules
+      # :z (shared) not :Z (private) - the worker service also mounts
+      # this same host directory concurrently.
+      - ./backend:/app:z
+      - backend_node_modules:/app/node_modules
     depends_on:
       postgres:
         condition: service_healthy
@@ -59,17 +62,17 @@ services:
       context: ./backend
       target: dev
     container_name: sourcelens_worker
-    # placeholder until the indexing worker entrypoint exists
-    command: ["sleep", "infinity"]
+    command: ["pnpm", "worker"]
     environment:
       PORT: 8000
       NODE_ENV: development
+      CI: "true"
       DATABASE_URL: postgresql://sourcelens:sourcelens_dev@postgres:5432/sourcelens_db
       REDIS_URL: redis://redis:6379/0
       OLLAMA_BASE_URL: http://host.docker.internal:11434
     volumes:
-      - ./backend:/app:Z
-      - /app/node_modules
+      - ./backend:/app:z
+      - backend_node_modules:/app/node_modules
     depends_on:
       postgres:
         condition: service_healthy
@@ -85,9 +88,10 @@ services:
       - "3000:3000"
     environment:
       NEXT_PUBLIC_API_URL: http://localhost:8000
+      CI: "true"
     volumes:
       - ./frontend:/app:Z
-      - /app/node_modules
+      - frontend_node_modules:/app/node_modules
     depends_on:
       - backend
 
@@ -95,4 +99,8 @@ volumes:
   postgres_data:
     driver: local
   redis_data:
+    driver: local
+  backend_node_modules:
+    driver: local
+  frontend_node_modules:
     driver: local

@@ -1,0 +1,21 @@
+{
+  "name": "sourcelens",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm run docker:up && turbo run dev worker",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "worker": "pnpm run docker:up && turbo run worker",
+    "docker:up": "docker compose -f docker-compose.dev.yml up -d --wait postgres redis",
+    "docker:down": "docker compose -f docker-compose.dev.yml stop postgres redis"
+  },
+  "devDependencies": {
+    "turbo": "^2.5.4"
+  },
+  "packageManager": "pnpm@11.0.9",
+  "engines": {
+    "node": ">=22"
+  }
+}

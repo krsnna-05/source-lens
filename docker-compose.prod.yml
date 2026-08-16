@@ -58,8 +58,7 @@ services:
       context: ./backend
       target: prod
     container_name: sourcelens_worker_prod
-    # placeholder until the indexing worker entrypoint exists
-    command: ["sleep", "infinity"]
+    command: ["node", "dist/workers/index.worker.js"]
     environment:
       PORT: 8000
       NODE_ENV: production
