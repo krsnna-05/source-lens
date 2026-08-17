@@ -11,6 +11,10 @@ interface Config {
     port: number;
     ssl: boolean;
   };
+  ollama: {
+    baseUrl: string;
+    embeddingModel: string;
+  };
   corsOrigins: string[];
   github: {
     clientId: string;
@@ -33,6 +37,10 @@ const config: Config = {
     host: process.env.CHROMA_HOST || 'localhost',
     port: Number(process.env.CHROMA_PORT) || 8000,
     ssl: process.env.CHROMA_SSL === 'true',
+  },
+  ollama: {
+    baseUrl: process.env.OLLAMA_BASE_URL || 'http://localhost:11434',
+    embeddingModel: process.env.OLLAMA_EMBEDDING_MODEL || 'qwen3-embedding:0.6b',
   },
   corsOrigins: (process.env.CORS_ORIGINS || 'http://localhost:3000').split(','),
   github: {
