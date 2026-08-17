@@ -62,6 +62,9 @@ model IndexedFile {
   @@map("indexed_files")
 }
 
+// Chunk metadata and content live here; the embedding vector for each
+// row lives in Chroma (see src/database/chroma.ts), keyed by this
+// row's id. Postgres has no vector column — Chroma is the vector store.
 model Chunk {
   id           String      @id @default(uuid())
   repositoryId String      @map("repository_id")
@@ -73,10 +76,6 @@ model Chunk {
   startLine    Int         @map("start_line")
   endLine      Int         @map("end_line")
   createdAt    DateTime    @default(now()) @map("created_at")
-  // pgvector column. Qwen3-Embedding-0.6B's native output dimension is
-  // 1024. Prisma has no first-class vector type, so this is written and
-  // queried via $executeRaw/$queryRaw, never through the normal Client API.
-  embedding    Unsupported("vector(1024)")?
   repository   Repository  @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
   file         IndexedFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
 

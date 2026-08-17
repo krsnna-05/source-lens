@@ -4,6 +4,7 @@ import path from "path";
 import { createHash, randomUUID } from "crypto";
 import prisma from "../database/prisma";
 import { Prisma } from "../generated/prisma/client";
+import { getChunksCollection } from "../database/chroma";
 import { scanDirectory } from "../utils/file-scanner";
 import { PROGRESS_STAGES } from "../utils/progress";
 
@@ -16,8 +17,8 @@ import { AutoModel, AutoTokenizer } from "@huggingface/transformers";
 
 const REPOS_DIR = path.join(process.cwd(), ".repos");
 
-// Native output dimension of Qwen3-Embedding-0.6B — must match the
-// `vector(1024)` column on Chunk.embedding (prisma/schema.prisma).
+// Native output dimension of Qwen3-Embedding-0.6B — sanity-checked
+// below since a silent mismatch would poison every vector Chroma stores.
 const EMBEDDING_DIMENSIONS = 1024;
 
 // The tokenizer config is identical between the two repos, so it loads
@@ -146,51 +147,6 @@ export async function indexRepository(repositoryId: string) {
 
     const chunks = chunkRepo(parsedFiles);
 
-    const sizes = chunks.map((chunk) => chunk.tokenCount);
-
-    console.log("Chunks:", sizes.length);
-    console.log("Max tokens:", Math.max(...sizes));
-    console.log(
-      "Average tokens:",
-      sizes.reduce((a, b) => a + b, 0) / sizes.length,
-    );
-
-    const tooLarge = chunks.filter((chunk) => chunk.tokenCount > 700);
-
-    console.log("Chunks > 700:", tooLarge.length);
-
-    for (const chunk of tooLarge) {
-      console.log({
-        file: chunk.file,
-        type: chunk.type,
-        tokens: chunk.tokenCount,
-        lines: `${chunk.startLine}-${chunk.endLine}`,
-      });
-    }
-
-    const distribution = {
-      under100: chunks.filter((c) => c.tokenCount < 100).length,
-      under200: chunks.filter((c) => c.tokenCount < 200).length,
-      under400: chunks.filter((c) => c.tokenCount < 400).length,
-      under600: chunks.filter((c) => c.tokenCount < 600).length,
-      under700: chunks.filter((c) => c.tokenCount < 700).length,
-    };
-
-    console.log(distribution);
-
-    const smallest = [...chunks]
-      .sort((a, b) => a.tokenCount - b.tokenCount)
-      .slice(0, 10);
-
-    for (const chunk of smallest) {
-      console.log({
-        file: chunk.file,
-        type: chunk.type,
-        tokens: chunk.tokenCount,
-        lines: `${chunk.startLine}-${chunk.endLine}`,
-      });
-    }
-
     await updateProgress(repositoryId, "embedding");
     console.log(`[${repositoryId}] Status: embedding (85%)`);
 
@@ -204,7 +160,12 @@ export async function indexRepository(repositoryId: string) {
     await updateProgress(repositoryId, "storing");
     console.log(`[${repositoryId}] Status: storing (95%)`);
 
-    await storeIndexResults(repositoryId, localPath, parsedFiles, embeddedChunks);
+    await storeIndexResults(
+      repositoryId,
+      localPath,
+      parsedFiles,
+      embeddedChunks,
+    );
 
     await updateProgress(repositoryId, "ready");
     console.log(`[${repositoryId}] Status: ready (100%)`);
@@ -522,7 +483,8 @@ function mergeTinyChunks(chunks: Chunk[]): Chunk[] {
     const current = chunks[i];
     const prev = merged[merged.length - 1];
 
-    const isTiny = prev.tokenCount < MIN_TOKENS || current.tokenCount < MIN_TOKENS;
+    const isTiny =
+      prev.tokenCount < MIN_TOKENS || current.tokenCount < MIN_TOKENS;
     const fitsCeiling = prev.tokenCount + current.tokenCount <= MERGE_CEILING;
 
     if (prev.file === current.file && isTiny && fitsCeiling) {
@@ -840,16 +802,15 @@ async function storeIndexResults(
     await prisma.indexedFile.createMany({ data: fileRows });
   }
 
-  // chunks.embedding is `vector(1024)`, which createMany can't write
-  // (Prisma has no first-class vector type), so we still go through raw
-  // SQL — but as one multi-row INSERT per batch instead of one INSERT
-  // per chunk. Batched (not a single giant statement) to stay under
-  // Postgres's ~65535 bound-parameter limit: 11 columns/row caps a
-  // single query around ~5900 rows, so BATCH_SIZE gives a wide margin.
-  const BATCH_SIZE = 500;
-  let storedChunks = 0;
+  // Chunk metadata (everything but the vector) lives in Postgres, keyed
+  // to the same id used in Chroma below — Postgres is the source of
+  // truth for relational queries/joins, Chroma only ever holds
+  // id + embedding + enough metadata to filter search results.
+  const chunkRows: Prisma.ChunkCreateManyInput[] = [];
+  // Parallel to chunkRows (same index per row) — kept separate because
+  // embeddings never touch Postgres, only Chroma.
+  const chunkEmbeddings: number[][] = [];
 
-  const rows: Prisma.Sql[] = [];
   for (const chunk of chunks) {
     const fileRecord = fileRecordsByPath.get(chunk.file);
 
@@ -858,31 +819,55 @@ async function storeIndexResults(
       continue;
     }
 
-    // pgvector accepts a text literal like "[0.1,0.2,...]" cast to `vector`.
-    const vectorLiteral = `[${chunk.embedding.join(",")}]`;
-
-    rows.push(Prisma.sql`(
-      ${randomUUID()}, ${repositoryId}, ${fileRecord.id}, ${chunk.content},
-      ${path.relative(localPath, chunk.file)}, ${fileRecord.language},
-      ${chunk.type}, ${chunk.startLine}, ${chunk.endLine}, now(), ${vectorLiteral}::vector
-    )`);
+    chunkRows.push({
+      id: randomUUID(),
+      repositoryId,
+      fileId: fileRecord.id,
+      content: chunk.content,
+      filePath: path.relative(localPath, chunk.file),
+      language: fileRecord.language,
+      chunkType: chunk.type,
+      startLine: chunk.startLine,
+      endLine: chunk.endLine,
+    });
+    chunkEmbeddings.push(chunk.embedding);
   }
 
-  for (let i = 0; i < rows.length; i += BATCH_SIZE) {
-    const batch = rows.slice(i, i + BATCH_SIZE);
+  if (chunkRows.length > 0) {
+    await prisma.chunk.createMany({ data: chunkRows });
+  }
 
-    await prisma.$executeRaw`
-      INSERT INTO chunks (
-        id, repository_id, file_id, content, file_path,
-        language, chunk_type, start_line, end_line, created_at, embedding
-      )
-      VALUES ${Prisma.join(batch)}
-    `;
+  // Chroma is a separate store from Postgres, so a re-index has to
+  // explicitly clear this repository's old vectors before writing the
+  // new ones (Postgres gets this for free via the file_id FK cascade).
+  const collection = await getChunksCollection();
+  await collection.delete({ where: { repository_id: repositoryId } });
 
-    storedChunks += batch.length;
+  // Batched for the same reason as the Postgres inserts were: avoid one
+  // network round trip per chunk.
+  const CHROMA_BATCH_SIZE = 500;
+
+  for (let i = 0; i < chunkRows.length; i += CHROMA_BATCH_SIZE) {
+    const batch = chunkRows.slice(i, i + CHROMA_BATCH_SIZE);
+    const batchEmbeddings = chunkEmbeddings.slice(i, i + CHROMA_BATCH_SIZE);
+
+    await collection.upsert({
+      ids: batch.map((row) => row.id as string),
+      embeddings: batchEmbeddings,
+      documents: batch.map((row) => row.content),
+      metadatas: batch.map((row) => ({
+        repository_id: repositoryId,
+        file_id: row.fileId,
+        file_path: row.filePath,
+        language: row.language,
+        chunk_type: row.chunkType,
+        start_line: row.startLine,
+        end_line: row.endLine,
+      })),
+    });
   }
 
   console.log(
-    `[${repositoryId}] Stored ${fileRecordsByPath.size} files and ${storedChunks} chunks`,
+    `[${repositoryId}] Stored ${fileRecordsByPath.size} files and ${chunkRows.length} chunks`,
   );
 }

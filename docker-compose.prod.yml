@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: pgvector/pgvector:pg15
+    image: postgres:15
     container_name: sourcelens_postgres_prod
     environment:
       POSTGRES_USER: sourcelens
@@ -13,6 +13,22 @@ services:
       - postgres_data_prod:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U sourcelens -d sourcelens_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  chroma:
+    image: chromadb/chroma:latest
+    container_name: sourcelens_chroma_prod
+    environment:
+      IS_PERSISTENT: "TRUE"
+    volumes:
+      - chroma_data_prod:/data
+    healthcheck:
+      # No curl/wget/python in this image — /dev/tcp is bash's own
+      # socket redirection, no external binary needed.
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/localhost/8000'"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -42,6 +58,8 @@ services:
       NODE_ENV: production
       DATABASE_URL: postgresql://sourcelens:${POSTGRES_PASSWORD}@postgres:5432/sourcelens_db
       REDIS_URL: redis://redis:6379/0
+      CHROMA_HOST: chroma
+      CHROMA_PORT: 8000
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://localhost:11434}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID}
@@ -50,6 +68,8 @@ services:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      chroma:
         condition: service_healthy
     restart: unless-stopped
 
@@ -64,6 +84,8 @@ services:
       NODE_ENV: production
       DATABASE_URL: postgresql://sourcelens:${POSTGRES_PASSWORD}@postgres:5432/sourcelens_db
       REDIS_URL: redis://redis:6379/0
+      CHROMA_HOST: chroma
+      CHROMA_PORT: 8000
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://localhost:11434}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY}
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID}
@@ -72,6 +94,8 @@ services:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      chroma:
         condition: service_healthy
     restart: unless-stopped
 
@@ -90,6 +114,8 @@ services:
 
 volumes:
   postgres_data_prod:
+    driver: local
+  chroma_data_prod:
     driver: local
   redis_data_prod:
     driver: local

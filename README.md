@@ -87,9 +87,13 @@ SourceLens retrieves the most relevant code and documentation before generating 
                      ▼
             Embedding Generation
                      │
-                     ▼
-         PostgreSQL + pgvector
-                     │
+              ┌──────┴──────┐
+              ▼             ▼
+        PostgreSQL       ChromaDB
+     (files, chunks,    (chunk vectors)
+      metadata)
+              │             │
+              └──────┬──────┘
                      ▼
             Retrieval Pipeline
                      │
@@ -111,7 +115,7 @@ When a repository is imported:
 3. Parse code using Tree-sitter.
 4. Extract semantic units (functions, classes, methods, etc.).
 5. Generate embeddings.
-6. Store vectors and metadata in PostgreSQL using pgvector.
+6. Store chunk metadata/content in PostgreSQL and chunk vectors in ChromaDB, linked by a shared chunk id.
 7. Mark the repository as ready for AI chat.
 
 Once indexing is complete, every question follows the RAG pipeline:
@@ -149,12 +153,26 @@ Question → Semantic Search → Relevant Code → LLM → Answer + Source Citat
 
 * FastAPI
 * PostgreSQL
-* pgvector
+* ChromaDB
 * SQLAlchemy
 * Tree-sitter
 * GitPython
 * Sentence Transformers
 * Ollama
+
+---
+
+# 🐳 Local Services
+
+`pnpm dev` brings up everything via `docker-compose.dev.yml`:
+
+| Service    | Purpose                              | Port (host) |
+|------------|---------------------------------------|--------------|
+| postgres   | Users, repositories, files, chunks    | 5432         |
+| chroma     | Chunk embedding vectors (persisted via a Docker volume) | 8001 → 8000 |
+| redis      | Job queue (BullMQ) for indexing jobs  | 6379         |
+
+Chunk metadata/content lives in Postgres; the embedding vector for each chunk lives in Chroma, linked by a shared chunk id — Postgres is not used as a vector store here.
 
 ---
 

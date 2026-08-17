@@ -79,11 +79,11 @@ beats losing code.
 
 ## Constants
 
-| Constant         | Value | Why |
-|------------------|-------|-----|
-| `MAX_TOKENS`     | 700   | Soft target chunk size — keeps chunks focused and embeddings meaningful. |
-| `MIN_TOKENS`     | 40    | Below this, a chunk has no standalone semantic value. |
-| `MERGE_CEILING`  | 800   | Upper bound when absorbing a tiny chunk into a neighbor. |
+| Constant        | Value | Why                                                                      |
+| --------------- | ----- | ------------------------------------------------------------------------ |
+| `MAX_TOKENS`    | 700   | Soft target chunk size — keeps chunks focused and embeddings meaningful. |
+| `MIN_TOKENS`    | 40    | Below this, a chunk has no standalone semantic value.                    |
+| `MERGE_CEILING` | 800   | Upper bound when absorbing a tiny chunk into a neighbor.                 |
 
 ## Not handled yet
 
@@ -98,6 +98,6 @@ beats losing code.
 - **No chunk overlap.** Adjacent chunks don't share any trailing/leading
   context, which is a common RAG technique for improving retrieval at chunk
   boundaries — not implemented here.
-- **`Chunk` records aren't persisted yet.** `chunkRepo()` produces them in
-  memory; the `storing` stage of `indexRepository` doesn't write them to the
-  `chunks` table yet (see `prisma/schema.prisma`).
+Chunks are persisted after embedding: metadata/content goes to the
+`chunks` table in Postgres, the embedding vector goes to ChromaDB, linked
+by a shared chunk id (see `storeIndexResults()` in `indexing.service.ts`).

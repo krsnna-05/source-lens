@@ -8,8 +8,8 @@
     "lint": "turbo run lint",
     "test": "turbo run test",
     "worker": "pnpm run docker:up && turbo run worker",
-    "docker:up": "docker compose -f docker-compose.dev.yml up -d --wait postgres redis",
-    "docker:down": "docker compose -f docker-compose.dev.yml stop postgres redis"
+    "docker:up": "docker compose -f docker-compose.dev.yml up -d --wait postgres redis chroma",
+    "docker:down": "docker compose -f docker-compose.dev.yml stop postgres redis chroma"
   },
   "devDependencies": {
     "turbo": "^2.5.4"

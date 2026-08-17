@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: pgvector/pgvector:pg15
+    image: postgres:15
     container_name: sourcelens_postgres
     environment:
       POSTGRES_USER: sourcelens
@@ -13,6 +13,24 @@ services:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U sourcelens -d sourcelens_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  chroma:
+    image: chromadb/chroma:latest
+    container_name: sourcelens_chroma
+    environment:
+      IS_PERSISTENT: "TRUE"
+    ports:
+      - "8001:8000"
+    volumes:
+      - chroma_data:/data
+    healthcheck:
+      # No curl/wget/python in this image — /dev/tcp is bash's own
+      # socket redirection, no external binary needed.
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/localhost/8000'"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -45,6 +63,8 @@ services:
       CI: "true"
       DATABASE_URL: postgresql://sourcelens:sourcelens_dev@postgres:5432/sourcelens_db
       REDIS_URL: redis://redis:6379/0
+      CHROMA_HOST: chroma
+      CHROMA_PORT: 8000
       OLLAMA_BASE_URL: http://host.docker.internal:11434
     volumes:
       # :z (shared) not :Z (private) - the worker service also mounts
@@ -55,6 +75,8 @@ services:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      chroma:
         condition: service_healthy
 
   worker:
@@ -69,6 +91,8 @@ services:
       CI: "true"
       DATABASE_URL: postgresql://sourcelens:sourcelens_dev@postgres:5432/sourcelens_db
       REDIS_URL: redis://redis:6379/0
+      CHROMA_HOST: chroma
+      CHROMA_PORT: 8000
       OLLAMA_BASE_URL: http://host.docker.internal:11434
     volumes:
       - ./backend:/app:z
@@ -77,6 +101,8 @@ services:
       postgres:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      chroma:
         condition: service_healthy
 
   frontend:
@@ -97,6 +123,8 @@ services:
 
 volumes:
   postgres_data:
+    driver: local
+  chroma_data:
     driver: local
   redis_data:
     driver: local

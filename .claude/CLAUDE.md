@@ -33,7 +33,7 @@ The objective is to build a clean, modular, production-quality backend while lea
 
 * FastAPI
 * PostgreSQL
-* pgvector
+* ChromaDB
 * SQLAlchemy
 * Alembic
 * Tree-sitter
@@ -99,13 +99,13 @@ Each module should own its models, services, and business logic where appropriat
 
 Primary database:
 
-* PostgreSQL
+* PostgreSQL — users, repositories, files, chunk metadata/content
 
 Vector storage:
 
-* pgvector
+* ChromaDB — chunk embedding vectors, linked to Postgres `Chunk` rows by a shared chunk id
 
-Do not introduce another database unless there is a strong architectural reason.
+Do not introduce another database beyond these two unless there is a strong architectural reason.
 
 ---
 

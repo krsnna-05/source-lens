@@ -6,6 +6,11 @@ interface Config {
   port: number;
   nodeEnv: string;
   databaseUrl: string;
+  chroma: {
+    host: string;
+    port: number;
+    ssl: boolean;
+  };
   corsOrigins: string[];
   github: {
     clientId: string;
@@ -24,6 +29,11 @@ const config: Config = {
   port: Number(process.env.PORT) || 3000,
   nodeEnv: process.env.NODE_ENV || 'development',
   databaseUrl: process.env.DATABASE_URL || '',
+  chroma: {
+    host: process.env.CHROMA_HOST || 'localhost',
+    port: Number(process.env.CHROMA_PORT) || 8000,
+    ssl: process.env.CHROMA_SSL === 'true',
+  },
   corsOrigins: (process.env.CORS_ORIGINS || 'http://localhost:3000').split(','),
   github: {
     clientId: process.env.GITHUB_CLIENT_ID || '',
