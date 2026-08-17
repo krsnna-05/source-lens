@@ -1,7 +1,9 @@
 import { simpleGit } from "simple-git";
 import { promises as fs } from "fs";
 import path from "path";
+import { createHash, randomUUID } from "crypto";
 import prisma from "../database/prisma";
+import { Prisma } from "../generated/prisma/client";
 import { scanDirectory } from "../utils/file-scanner";
 import { PROGRESS_STAGES } from "../utils/progress";
 
@@ -10,14 +12,73 @@ import Parser from "tree-sitter";
 import * as TSLanguage from "tree-sitter-typescript";
 import * as JSLanguage from "tree-sitter-javascript";
 import * as PythonLanguage from "tree-sitter-python";
-import { AutoTokenizer } from "@huggingface/transformers";
+import { AutoModel, AutoTokenizer } from "@huggingface/transformers";
 
 const REPOS_DIR = path.join(process.cwd(), ".repos");
 
-let tokenizer: Awaited<ReturnType<typeof AutoTokenizer.from_pretrained>>;
+// Native output dimension of Qwen3-Embedding-0.6B — must match the
+// `vector(1024)` column on Chunk.embedding (prisma/schema.prisma).
+const EMBEDDING_DIMENSIONS = 1024;
 
-export async function initTokenizer() {
-  tokenizer = await AutoTokenizer.from_pretrained("Qwen/Qwen3-Embedding-0.6B");
+// The tokenizer config is identical between the two repos, so it loads
+// fine from the original. The weights don't: Qwen/Qwen3-Embedding-0.6B
+// only ships safetensors/PyTorch weights, which @huggingface/transformers
+// (onnxruntime-based) can't run — it needs an ONNX export, which only
+// exists on this onnx-community mirror (transformers.js's own org,
+// built for this exact use case).
+const TOKENIZER_MODEL_ID = "Qwen/Qwen3-Embedding-0.6B";
+const EMBEDDING_MODEL_ID = "onnx-community/Qwen3-Embedding-0.6B-ONNX";
+
+let tokenizer: Awaited<ReturnType<typeof AutoTokenizer.from_pretrained>>;
+let embeddingModel: Awaited<ReturnType<typeof AutoModel.from_pretrained>>;
+
+export async function initModels() {
+  tokenizer = await AutoTokenizer.from_pretrained(TOKENIZER_MODEL_ID);
+  // q8: quantized weights (~600MB vs ~2.4GB fp32) — good speed/size
+  // trade-off for local indexing; revisit if embedding quality suffers.
+  embeddingModel = await AutoModel.from_pretrained(EMBEDDING_MODEL_ID, {
+    dtype: "q8",
+  });
+}
+
+/*
+ * Qwen3-Embedding is decoder-only (causal attention): earlier tokens
+ * never attended to later ones, so mean-pooling across all tokens
+ * (the usual move for encoder models) doesn't apply. The last
+ * token attended to the whole sequence causally, so its hidden
+ * state is the one used as the sentence embedding.
+ */
+export async function createEmbedding(text: string): Promise<number[]> {
+  const inputs = await tokenizer(text, { truncation: true });
+
+  const { last_hidden_state } = await embeddingModel(inputs);
+  const [batchSize, seqLen, hiddenSize] = last_hidden_state.dims;
+
+  if (batchSize !== 1) {
+    throw new Error("createEmbedding expects exactly one input at a time");
+  }
+
+  if (hiddenSize !== EMBEDDING_DIMENSIONS) {
+    throw new Error(
+      `Unexpected embedding size ${hiddenSize}, expected ${EMBEDDING_DIMENSIONS}`,
+    );
+  }
+
+  const lastTokenStart = (seqLen - 1) * hiddenSize;
+  const pooled = (last_hidden_state.data as Float32Array).slice(
+    lastTokenStart,
+    lastTokenStart + hiddenSize,
+  );
+
+  // L2-normalize so cosine similarity reduces to a dot product —
+  // matches the vector_cosine_ops HNSW index on chunks.embedding.
+  let normSquared = 0;
+  for (let i = 0; i < pooled.length; i++) {
+    normSquared += pooled[i] * pooled[i];
+  }
+  const norm = Math.sqrt(normSquared);
+
+  return Array.from(pooled, (value) => value / norm);
 }
 
 async function updateProgress(
@@ -38,7 +99,7 @@ export async function indexRepository(repositoryId: string) {
       include: { user: true },
     });
 
-    await initTokenizer();
+    await initModels();
 
     if (!repository) {
       throw new Error(`Repository not found: ${repositoryId}`);
@@ -133,8 +194,17 @@ export async function indexRepository(repositoryId: string) {
     await updateProgress(repositoryId, "embedding");
     console.log(`[${repositoryId}] Status: embedding (85%)`);
 
+    const embeddedChunks: EmbeddedChunk[] = [];
+    for (const chunk of chunks) {
+      const embedding = await createEmbedding(chunk.content);
+      embeddedChunks.push({ ...chunk, embedding });
+    }
+    console.log(`[${repositoryId}] Embedded ${embeddedChunks.length} chunks`);
+
     await updateProgress(repositoryId, "storing");
     console.log(`[${repositoryId}] Status: storing (95%)`);
+
+    await storeIndexResults(repositoryId, localPath, parsedFiles, embeddedChunks);
 
     await updateProgress(repositoryId, "ready");
     console.log(`[${repositoryId}] Status: ready (100%)`);
@@ -185,30 +255,38 @@ export async function scanRepository(
   return { files, count: files.length };
 }
 
+/*
+ * Human-readable language label, used both for tree-sitter grammar
+ * selection and as the `language` column on IndexedFile/Chunk.
+ */
+function getLanguageLabel(filePath: string): string {
+  if (filePath.endsWith(".tsx")) return "tsx";
+  if (filePath.endsWith(".ts")) return "typescript";
+  if (filePath.endsWith(".jsx")) return "jsx";
+  if (filePath.endsWith(".js")) return "javascript";
+  if (filePath.endsWith(".py")) return "python";
+  return "unknown";
+}
+
+function getTreeSitterLanguage(filePath: string) {
+  switch (getLanguageLabel(filePath)) {
+    case "typescript":
+      return TSLanguage.typescript;
+    case "tsx":
+      return TSLanguage.tsx;
+    case "javascript":
+    case "jsx":
+      return JSLanguage;
+    case "python":
+      return PythonLanguage;
+    default:
+      return null;
+  }
+}
+
 function parseContent(content: string, filePath: string) {
   const parser = new Parser();
-
-  function getLanguage(filePath: string) {
-    if (filePath.endsWith(".ts")) {
-      return TSLanguage.typescript;
-    }
-
-    if (filePath.endsWith(".tsx")) {
-      return TSLanguage.tsx;
-    }
-
-    if (filePath.endsWith(".js") || filePath.endsWith(".jsx")) {
-      return JSLanguage;
-    }
-
-    if (filePath.endsWith(".py")) {
-      return PythonLanguage;
-    }
-
-    return null;
-  }
-
-  const language = getLanguage(filePath);
+  const language = getTreeSitterLanguage(filePath);
 
   if (!language) return null;
 
@@ -711,4 +789,100 @@ export function chunkRepo(
   }
 
   return chunks;
+}
+
+type EmbeddedChunk = Chunk & { embedding: number[] };
+
+/*
+ * Persist parsed files + embedded chunks for one repository.
+ *
+ * We don't do incremental indexing yet (see indexRepository — every
+ * run re-clones and re-parses from scratch), so this run's results
+ * fully replace the previous ones. Deleting IndexedFile rows cascades
+ * to their Chunk rows via the file_id FK (onDelete: Cascade), so it
+ * clears both tables for this repository in one step.
+ */
+async function storeIndexResults(
+  repositoryId: string,
+  localPath: string,
+  parsedFiles: Array<{ file: string; ast: any }>,
+  chunks: EmbeddedChunk[],
+): Promise<void> {
+  await prisma.indexedFile.deleteMany({ where: { repositoryId } });
+
+  // Assign ids ourselves so we can createMany the files in one round trip
+  // instead of one INSERT per file (createMany doesn't return rows).
+  const fileRecordsByPath = new Map<string, { id: string; language: string }>();
+  const fileRows: Prisma.IndexedFileCreateManyInput[] = [];
+
+  for (const { file } of parsedFiles) {
+    const content = await fs.readFile(file, "utf-8");
+    const stat = await fs.stat(file);
+    const language = getLanguageLabel(file);
+    const blobSha = createHash("sha1").update(content).digest("hex");
+    const id = randomUUID();
+
+    fileRows.push({
+      id,
+      repositoryId,
+      path: path.relative(localPath, file),
+      blobSha,
+      language,
+      sizeBytes: stat.size,
+      content,
+      indexedAt: new Date(),
+    });
+
+    fileRecordsByPath.set(file, { id, language });
+  }
+
+  if (fileRows.length > 0) {
+    await prisma.indexedFile.createMany({ data: fileRows });
+  }
+
+  // chunks.embedding is `vector(1024)`, which createMany can't write
+  // (Prisma has no first-class vector type), so we still go through raw
+  // SQL — but as one multi-row INSERT per batch instead of one INSERT
+  // per chunk. Batched (not a single giant statement) to stay under
+  // Postgres's ~65535 bound-parameter limit: 11 columns/row caps a
+  // single query around ~5900 rows, so BATCH_SIZE gives a wide margin.
+  const BATCH_SIZE = 500;
+  let storedChunks = 0;
+
+  const rows: Prisma.Sql[] = [];
+  for (const chunk of chunks) {
+    const fileRecord = fileRecordsByPath.get(chunk.file);
+
+    if (!fileRecord) {
+      console.warn(`[${repositoryId}] No indexed file for chunk`, chunk.file);
+      continue;
+    }
+
+    // pgvector accepts a text literal like "[0.1,0.2,...]" cast to `vector`.
+    const vectorLiteral = `[${chunk.embedding.join(",")}]`;
+
+    rows.push(Prisma.sql`(
+      ${randomUUID()}, ${repositoryId}, ${fileRecord.id}, ${chunk.content},
+      ${path.relative(localPath, chunk.file)}, ${fileRecord.language},
+      ${chunk.type}, ${chunk.startLine}, ${chunk.endLine}, now(), ${vectorLiteral}::vector
+    )`);
+  }
+
+  for (let i = 0; i < rows.length; i += BATCH_SIZE) {
+    const batch = rows.slice(i, i + BATCH_SIZE);
+
+    await prisma.$executeRaw`
+      INSERT INTO chunks (
+        id, repository_id, file_id, content, file_path,
+        language, chunk_type, start_line, end_line, created_at, embedding
+      )
+      VALUES ${Prisma.join(batch)}
+    `;
+
+    storedChunks += batch.length;
+  }
+
+  console.log(
+    `[${repositoryId}] Stored ${fileRecordsByPath.size} files and ${storedChunks} chunks`,
+  );
 }

@@ -73,6 +73,10 @@ model Chunk {
   startLine    Int         @map("start_line")
   endLine      Int         @map("end_line")
   createdAt    DateTime    @default(now()) @map("created_at")
+  // pgvector column. Qwen3-Embedding-0.6B's native output dimension is
+  // 1024. Prisma has no first-class vector type, so this is written and
+  // queried via $executeRaw/$queryRaw, never through the normal Client API.
+  embedding    Unsupported("vector(1024)")?
   repository   Repository  @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
   file         IndexedFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
 
