@@ -33,20 +33,14 @@ export function countToken(content: string) {
 }
 
 /*
- * Delegates to a local Ollama daemon for the actual embedding.
- * Logged heavily because this call has a failure surface the rest of
- * the pipeline doesn't: daemon not running, model not pulled, wrong
- * base URL, network hiccups — none of which show up until this call
- * is actually made.
+ * Delegates to a local Ollama daemon for the actual embedding. Quiet
+ * on the happy path (one line per chunk would drown everything else
+ * during indexing) but logs on failure, since this call has a
+ * failure surface the rest of the pipeline doesn't: daemon not
+ * running, model not pulled, wrong base URL, network hiccups — none
+ * of which show up until this call is actually made.
  */
 export async function createEmbedding(text: string): Promise<number[]> {
-  const start = performance.now();
-  const preview = text.length > 80 ? `${text.slice(0, 80)}…` : text;
-
-  console.log(
-    `${LOG_PREFIX} Requesting embedding — model=${config.ollama.embeddingModel} baseURL=${config.ollama.baseUrl} chars=${text.length} preview=${JSON.stringify(preview)}`,
-  );
-
   if (text.trim().length === 0) {
     console.warn(`${LOG_PREFIX} Empty/whitespace-only text passed in — Ollama will still be called.`);
   }
@@ -55,9 +49,8 @@ export async function createEmbedding(text: string): Promise<number[]> {
   try {
     result = await embed({ model: ollamaEmbeddingModel, value: text });
   } catch (error) {
-    const elapsedMs = Math.round(performance.now() - start);
     console.error(
-      `${LOG_PREFIX} Request failed after ${elapsedMs}ms — model=${config.ollama.embeddingModel} baseURL=${config.ollama.baseUrl}`,
+      `${LOG_PREFIX} Request failed — model=${config.ollama.embeddingModel} baseURL=${config.ollama.baseUrl}`,
       error,
     );
     console.error(
@@ -66,8 +59,7 @@ export async function createEmbedding(text: string): Promise<number[]> {
     throw error;
   }
 
-  const elapsedMs = Math.round(performance.now() - start);
-  const { embedding, usage } = result;
+  const { embedding } = result;
 
   if (embedding.length !== EMBEDDING_DIMENSIONS) {
     console.error(
@@ -77,10 +69,6 @@ export async function createEmbedding(text: string): Promise<number[]> {
       `Unexpected embedding size ${embedding.length} from Ollama, expected ${EMBEDDING_DIMENSIONS}`,
     );
   }
-
-  console.log(
-    `${LOG_PREFIX} Got embedding — dims=${embedding.length} tokens=${usage?.tokens ?? "n/a"} elapsedMs=${elapsedMs}`,
-  );
 
   return embedding;
 }
