@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { FolderGit2, GitBranch, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
 import {
   AlertDialog,
@@ -51,6 +52,7 @@ const STATUS_STYLES: Record<RepositoryStatus, { label: string; sublabel: string;
 };
 
 export default function DashboardPage() {
+  const router = useRouter();
   const { isLoggedIn, user, accessToken } = useAuthStore();
   const [isAddRepoOpen, setIsAddRepoOpen] = useState(false);
   const [repositories, setRepositories] = useState<Repository[]>([]);
@@ -224,7 +226,17 @@ export default function DashboardPage() {
               const statusStyle = STATUS_STYLES[repo.status];
               const isIndexing = repo.status !== "ready" && repo.status !== "failed" && repo.status !== "pending";
               return (
-                <Card key={repo.id} className="group relative cursor-pointer ring-border transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:ring-foreground/20">
+                <Card
+                  key={repo.id}
+                  onClick={() => {
+                    if (repo.status === "ready") {
+                      router.push(`/dashboard/${repo.id}/chat`);
+                    }
+                  }}
+                  className={`group relative ring-border transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg hover:ring-foreground/20 ${
+                    repo.status === "ready" ? "cursor-pointer" : "cursor-default"
+                  }`}
+                >
                   <button
                     type="button"
                     disabled={removingId === repo.id}

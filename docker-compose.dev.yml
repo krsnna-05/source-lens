@@ -67,6 +67,8 @@ services:
       CHROMA_PORT: 8000
       OLLAMA_BASE_URL: http://host.docker.internal:11434
       OLLAMA_EMBEDDING_MODEL: ${OLLAMA_EMBEDDING_MODEL:-qwen3-embedding:0.6b}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-nvidia/nemotron-3-super-120b-a12b:free}
     volumes:
       # :z (shared) not :Z (private) - the worker service also mounts
       # this same host directory concurrently.
@@ -96,6 +98,8 @@ services:
       CHROMA_PORT: 8000
       OLLAMA_BASE_URL: http://host.docker.internal:11434
       OLLAMA_EMBEDDING_MODEL: ${OLLAMA_EMBEDDING_MODEL:-qwen3-embedding:0.6b}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-nvidia/nemotron-3-super-120b-a12b:free}
     volumes:
       - ./backend:/app:z
       - backend_node_modules:/app/node_modules

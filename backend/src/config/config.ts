@@ -15,6 +15,10 @@ interface Config {
     baseUrl: string;
     embeddingModel: string;
   };
+  openrouter: {
+    apiKey: string;
+    model: string;
+  };
   corsOrigins: string[];
   github: {
     clientId: string;
@@ -41,6 +45,10 @@ const config: Config = {
   ollama: {
     baseUrl: process.env.OLLAMA_BASE_URL || 'http://localhost:11434',
     embeddingModel: process.env.OLLAMA_EMBEDDING_MODEL || 'qwen3-embedding:0.6b',
+  },
+  openrouter: {
+    apiKey: process.env.OPENROUTER_API_KEY || '',
+    model: process.env.OPENROUTER_MODEL || 'nvidia/nemotron-3-super-120b-a12b:free',
   },
   corsOrigins: (process.env.CORS_ORIGINS || 'http://localhost:3000').split(','),
   github: {

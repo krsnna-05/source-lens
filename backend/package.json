@@ -32,6 +32,7 @@
   },
   "dependencies": {
     "@huggingface/transformers": "^4.2.0",
+    "@openrouter/ai-sdk-provider": "^3.0.0",
     "@prisma/adapter-pg": "^7.9.0",
     "@prisma/client": "^7.9.0",
     "ai": "^7.0.66",
