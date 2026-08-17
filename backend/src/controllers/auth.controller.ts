@@ -17,6 +17,17 @@ import {
   setRefreshCookie,
 } from "../helpers/cookies";
 import type { User } from "../generated/prisma/client";
+import config from "../config/config";
+
+// Dev convenience only — never runs in production. Lets you copy our
+// session JWT (the one requireAuth expects as `Authorization: Bearer
+// <this>`) straight out of the terminal for tools like Bruno/curl,
+// instead of scripting the OAuth redirect just to get one. Not
+// GitHub's own OAuth token — that one stays in the DB, never logged.
+function logAccessTokenForDev(token: string): void {
+  if (config.nodeEnv === "production") return;
+  console.log(`[auth] JWT access token (dev only): ${token}`);
+}
 
 const callbackSchema = z.object({
   code: z.string().min(1),
@@ -63,8 +74,10 @@ export async function githubCallback(
   try {
     const user = await authService.completeGithubLogin(code);
     setRefreshCookie(res, user.id);
+    const accessToken = createAccessToken(user.id);
+    logAccessTokenForDev(accessToken);
     res.json({
-      access_token: createAccessToken(user.id),
+      access_token: accessToken,
       token_type: "bearer",
       user: serializeUser(user),
     });
@@ -111,8 +124,10 @@ export async function refresh(req: Request, res: Response): Promise<void> {
   }
 
   setRefreshCookie(res, user.id);
+  const accessToken = createAccessToken(user.id);
+  logAccessTokenForDev(accessToken);
   res.json({
-    access_token: createAccessToken(user.id),
+    access_token: accessToken,
     token_type: "bearer",
     user: serializeUser(user),
   });

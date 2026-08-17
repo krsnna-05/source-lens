@@ -12,9 +12,37 @@ import { storeIndexResults, type EmbeddedChunk } from "./indexing/store";
 export { scanRepository } from "./indexing/scan";
 export { parseRepository } from "./indexing/parse";
 export { chunkRepo, createChunk } from "./indexing/chunk";
-export { initModels, createEmbedding } from "./indexing/embedding";
+export { initModels, createEmbedding, createQueryEmbedding } from "./indexing/embedding";
 
 const REPOS_DIR = path.join(process.cwd(), ".repos");
+
+/*
+ * Debug aid: one line per file with how many chunks it produced, so
+ * an unexpectedly high/low count for a specific file is visible
+ * right in the logs instead of having to query Postgres/Chroma after
+ * the fact.
+ */
+function logChunksPerFile(
+  repositoryId: string,
+  localPath: string,
+  chunks: EmbeddedChunk[],
+): void {
+  const countsByFile = new Map<string, number>();
+
+  for (const chunk of chunks) {
+    const relativePath = path.relative(localPath, chunk.file);
+    countsByFile.set(relativePath, (countsByFile.get(relativePath) ?? 0) + 1);
+  }
+
+  const sortedEntries = [...countsByFile.entries()].sort(([a], [b]) =>
+    a.localeCompare(b),
+  );
+
+  console.log(`[${repositoryId}] Chunks per file (${sortedEntries.length} files):`);
+  for (const [file, count] of sortedEntries) {
+    console.log(`[${repositoryId}]   ${file}: ${count} chunk${count === 1 ? "" : "s"}`);
+  }
+}
 
 async function updateProgress(
   repositoryId: string,
@@ -86,10 +114,17 @@ export async function indexRepository(repositoryId: string) {
 
     const embeddedChunks: EmbeddedChunk[] = [];
     for (const chunk of chunks) {
-      const embedding = await createEmbedding(chunk.content);
+      // The stored chunk.content stays raw code (used for citations/
+      // display) — this prefix only affects what gets embedded, giving
+      // the model a bit of grounding (which file, what kind of
+      // declaration) that bare code doesn't carry on its own.
+      const relativePath = path.relative(localPath, chunk.file);
+      const embeddingInput = `File: ${relativePath}\nType: ${chunk.type}\n\n${chunk.content}`;
+      const embedding = await createEmbedding(embeddingInput);
       embeddedChunks.push({ ...chunk, embedding });
     }
     console.log(`[${repositoryId}] Embedded ${embeddedChunks.length} chunks`);
+    logChunksPerFile(repositoryId, localPath, embeddedChunks);
 
     await updateProgress(repositoryId, "storing");
     console.log(`[${repositoryId}] Status: storing (95%)`);

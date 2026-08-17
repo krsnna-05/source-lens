@@ -40,9 +40,11 @@ export function countToken(content: string) {
  * running, model not pulled, wrong base URL, network hiccups — none
  * of which show up until this call is actually made.
  */
-export async function createEmbedding(text: string): Promise<number[]> {
+async function embedText(text: string): Promise<number[]> {
   if (text.trim().length === 0) {
-    console.warn(`${LOG_PREFIX} Empty/whitespace-only text passed in — Ollama will still be called.`);
+    console.warn(
+      `${LOG_PREFIX} Empty/whitespace-only text passed in — Ollama will still be called.`,
+    );
   }
 
   let result;
@@ -71,4 +73,29 @@ export async function createEmbedding(text: string): Promise<number[]> {
   }
 
   return embedding;
+}
+
+// Embeds a chunk of source code as-is — this is what goes into Chroma
+// at index time.
+export function createEmbedding(text: string): Promise<number[]> {
+  return embedText(text);
+}
+
+/*
+ * Qwen3-Embedding is trained asymmetrically: queries are expected to
+ * carry an explicit task instruction, documents are not. Embedding a
+ * bare natural-language question the same way we embed code chunks
+ * leaves the model with no signal that it's a *search query* rather
+ * than another document — cosine similarity ends up dominated by
+ * surface-level token overlap (a JSX button literally containing the
+ * text "GitHub" outscoring the function that actually talks to
+ * GitHub's API). Prefixing with the instruction template Qwen3's own
+ * docs recommend fixes that without touching how documents are
+ * embedded or stored.
+ */
+const QUERY_INSTRUCTION =
+  "Given a natural language question about a codebase, retrieve source code that answers it";
+
+export function createQueryEmbedding(query: string): Promise<number[]> {
+  return embedText(`Instruct: ${QUERY_INSTRUCTION}\nQuery: ${query}`);
 }

@@ -27,6 +27,15 @@ export function listUserRepositories(userId: number): Promise<Repository[]> {
   });
 }
 
+export function getRepositoryForUser(
+  userId: number,
+  repositoryId: string,
+): Promise<Repository | null> {
+  return prisma.repository.findFirst({
+    where: { id: repositoryId, userId },
+  });
+}
+
 export async function deleteRepository(
   userId: number,
   repositoryId: string,
