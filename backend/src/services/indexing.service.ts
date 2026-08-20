@@ -4,15 +4,13 @@ import prisma from "../database/prisma";
 import { PROGRESS_STAGES } from "../utils/progress";
 import { cloneRepository } from "./indexing/clone";
 import { scanRepository } from "./indexing/scan";
-import { parseRepository } from "./indexing/parse";
-import { chunkRepo } from "./indexing/chunk";
-import { initModels, createEmbedding } from "./indexing/embedding";
+import { chunkRepository } from "./indexing/chunk";
+import { createEmbedding } from "./indexing/embedding";
 import { storeIndexResults, type EmbeddedChunk } from "./indexing/store";
 
 export { scanRepository } from "./indexing/scan";
-export { parseRepository } from "./indexing/parse";
-export { chunkRepo, createChunk } from "./indexing/chunk";
-export { initModels, createEmbedding, createQueryEmbedding } from "./indexing/embedding";
+export { chunkRepository } from "./indexing/chunk";
+export { createEmbedding, createQueryEmbedding } from "./indexing/embedding";
 
 const REPOS_DIR = path.join(process.cwd(), ".repos");
 
@@ -62,8 +60,6 @@ export async function indexRepository(repositoryId: string) {
       include: { user: true },
     });
 
-    await initModels();
-
     if (!repository) {
       throw new Error(`Repository not found: ${repositoryId}`);
     }
@@ -98,16 +94,15 @@ export async function indexRepository(repositoryId: string) {
     const { files, count } = await scanRepository(localPath);
     console.log(`[${repositoryId}] Found ${count} source files`);
 
-    await updateProgress(repositoryId, "parsing");
-    console.log(`[${repositoryId}] Status: parsing (45%)`);
-
-    const parsedFiles = await parseRepository(files);
-    console.log(`[${repositoryId}] Parsed ${parsedFiles.length} files`);
-
     await updateProgress(repositoryId, "chunking");
     console.log(`[${repositoryId}] Status: chunking (60%)`);
 
-    const chunks = chunkRepo(parsedFiles);
+    // code-chunk parses and chunks in one step, so there's no separate
+    // "parsing" stage anymore.
+    const { chunks, processedFiles } = await chunkRepository(files);
+    console.log(
+      `[${repositoryId}] Chunked ${processedFiles.length} files into ${chunks.length} chunks`,
+    );
 
     await updateProgress(repositoryId, "embedding");
     console.log(`[${repositoryId}] Status: embedding (85%)`);
@@ -115,12 +110,9 @@ export async function indexRepository(repositoryId: string) {
     const embeddedChunks: EmbeddedChunk[] = [];
     for (const chunk of chunks) {
       // The stored chunk.content stays raw code (used for citations/
-      // display) — this prefix only affects what gets embedded, giving
-      // the model a bit of grounding (which file, what kind of
-      // declaration) that bare code doesn't carry on its own.
-      const relativePath = path.relative(localPath, chunk.file);
-      const embeddingInput = `File: ${relativePath}\nType: ${chunk.type}\n\n${chunk.content}`;
-      const embedding = await createEmbedding(embeddingInput);
+      // display) — contextualizedText (scope/signature/imports) is
+      // only used as the embedding input, for better semantic grounding.
+      const embedding = await createEmbedding(chunk.contextualizedText);
       embeddedChunks.push({ ...chunk, embedding });
     }
     console.log(`[${repositoryId}] Embedded ${embeddedChunks.length} chunks`);
@@ -132,7 +124,7 @@ export async function indexRepository(repositoryId: string) {
     await storeIndexResults(
       repositoryId,
       localPath,
-      parsedFiles,
+      processedFiles,
       embeddedChunks,
     );
 

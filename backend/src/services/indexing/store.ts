@@ -26,7 +26,7 @@ const BATCH_SIZE = 500;
 export async function storeIndexResults(
   repositoryId: string,
   localPath: string,
-  parsedFiles: Array<{ file: string; ast: any }>,
+  processedFiles: string[],
   chunks: EmbeddedChunk[],
 ): Promise<void> {
   await prisma.indexedFile.deleteMany({ where: { repositoryId } });
@@ -36,7 +36,7 @@ export async function storeIndexResults(
   const fileRecordsByPath = new Map<string, { id: string; language: string }>();
   const fileRows: Prisma.IndexedFileCreateManyInput[] = [];
 
-  for (const { file } of parsedFiles) {
+  for (const file of processedFiles) {
     const content = await fs.readFile(file, "utf-8");
     const stat = await fs.stat(file);
     const language = getLanguageLabel(file);

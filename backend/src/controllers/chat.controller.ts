@@ -6,7 +6,7 @@ import * as chatService from "../services/chat.service";
 
 const chatBodySchema = z.object({
   question: z.string().min(1),
-  n_results: z.coerce.number().int().min(1).max(20).default(5),
+  n_results: z.coerce.number().int().min(1).max(20).default(15),
 });
 
 const repositoryIdSchema = z.string().uuid();

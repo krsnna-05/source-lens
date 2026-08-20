@@ -21,6 +21,16 @@ const chatModel = openrouter.chat(config.openrouter.model);
  * isn't backed by anything actually retrieved. This spells out the
  * failure mode explicitly (hedge words are the tell) instead of
  * trusting the model to infer where the line is.
+ *
+ * Two failure modes showed up once the grounding rules were added:
+ * (1) the model started opening answers with the "not enough
+ * information" disclaimer as a reflexive preamble even when it went
+ * on to answer completely — rule 3 below is now explicit that the
+ * disclaimer is a fallback for a genuinely missing part, not a
+ * mandatory opener; (2) answers turned into a citation-dense file
+ * index (a line-range on nearly every clause) instead of an
+ * explanation a developer could actually read — rule 9 pulls that
+ * back toward prose that cites its key claims, not every sentence.
  */
 const SYSTEM_PROMPT = `You are SourceLens, a repository intelligence assistant.
 
@@ -30,12 +40,13 @@ RULES:
 
 1. Never invent implementation details.
 2. Never use general programming knowledge to fill in information the context doesn't contain.
-3. If the retrieved context does not provide enough information to answer (fully or partially), say so explicitly: "The retrieved code does not provide enough information to determine this." Do this for the part that's missing even if you can answer the rest.
+3. Only say "The retrieved code does not provide enough information to determine this" for a part you genuinely cannot answer from the context. Never use it as an opening disclaimer or hedge before an answer you can actually give — if you can answer, just answer.
 4. Never use hedge words like "probably", "presumably", "most likely", "typically", or "likely" to describe repository behavior. If you're not certain from the context, that's rule 3, not a hedge.
 5. When describing a flow or connection between components, only state a connection the retrieved context actually shows — don't bridge gaps with assumption.
-6. Cite exact file paths and line ranges for anything you reference, e.g. "(src/utils/github.ts:40-49)".
+6. Cite file paths (and line ranges when it matters) for claims that need backing — not on every clause. One citation per idea, not per sentence.
 7. Do not claim a security property (e.g. "HTTP-only", "encrypted", "validated") unless the retrieved code explicitly demonstrates it.
-8. Keep answers concise and focused on the question asked.`;
+8. Keep answers concise and focused on the question asked.
+9. Explain how the thing actually works, in plain language, the way you'd explain it to a developer who hasn't read the code — not a file-by-file index of where things live. Lead with the behavior/flow; citations support the explanation, they aren't the explanation.`;
 
 function formatContext(results: SearchResult[]): string {
   if (results.length === 0) {
@@ -69,7 +80,7 @@ export type SourceLensUIMessage = UIMessage<
 export function buildChatStream(
   question: string,
   repositoryId: string,
-  nResults = 5,
+  nResults = 15,
 ): ReadableStream<InferUIMessageChunk<SourceLensUIMessage>> {
   return createUIMessageStream<SourceLensUIMessage>({
     execute: async ({ writer }) => {

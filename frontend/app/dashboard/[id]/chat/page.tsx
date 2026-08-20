@@ -8,8 +8,7 @@ import { ArrowLeft, ArrowUp, Loader2, Sparkles } from "lucide-react";
 import { API_BASE_URL } from "@/lib/config";
 import { useAuthStore } from "@/lib/store";
 import type { SourceLensUIMessage } from "@/lib/chat";
-import { ChatMarkdown } from "@/components/chat/ChatMarkdown";
-import { ChatSources } from "@/components/chat/ChatSources";
+import { ChatMessage } from "@/components/chat/ChatMessage";
 import { TypingIndicator } from "@/components/chat/TypingIndicator";
 
 type Repository = {
@@ -73,17 +72,31 @@ export default function RepositoryChatPage(props: PageProps<"/dashboard/[id]/cha
               .map((part) => part.text)
               .join("\n") ?? "";
 
-          return { body: { question, n_results: 5 } };
+          return { body: { question, n_results: 15 } };
         },
       }),
     [repositoryId, accessToken],
   );
 
-  const { messages, sendMessage, status, error } = useChat<SourceLensUIMessage>({ transport });
+  const { messages, sendMessage, status, error } = useChat<SourceLensUIMessage>({
+    transport,
+    // Without this, every single SSE token triggers a full React
+    // re-render — with it, updates are batched to at most one every
+    // 50ms. Streamed text is still effectively real-time to the eye,
+    // but render count (and CPU) drops by orders of magnitude on a
+    // long answer.
+    throttle: 50,
+  });
   const isBusy = status === "submitted" || status === "streaming";
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
+    const el = scrollRef.current;
+    if (!el) return;
+    // Instant, not smooth — this effect fires on every throttled
+    // update while streaming, and re-triggering a smooth-scroll
+    // animation that often just fights itself and burns CPU on the
+    // compositor for no visible benefit.
+    el.scrollTop = el.scrollHeight;
   }, [messages, status]);
 
   function submitQuestion(text: string) {
@@ -141,30 +154,9 @@ export default function RepositoryChatPage(props: PageProps<"/dashboard/[id]/cha
           </div>
         ) : (
           <div className="space-y-8 py-6">
-            {messages.map((message) => {
-              const sourcesPart = message.parts.find((part) => part.type === "data-sources");
-              const text = message.parts
-                .filter((part) => part.type === "text")
-                .map((part) => part.text)
-                .join("");
-
-              if (message.role === "user") {
-                return (
-                  <div key={message.id} className="flex justify-end">
-                    <div className="max-w-[80%] rounded-3xl bg-muted px-4 py-2.5 text-sm leading-relaxed text-foreground">
-                      <p className="whitespace-pre-wrap">{text}</p>
-                    </div>
-                  </div>
-                );
-              }
-
-              return (
-                <div key={message.id} className="text-foreground">
-                  {sourcesPart && <ChatSources sources={sourcesPart.data} />}
-                  {text ? <ChatMarkdown text={text} /> : <TypingIndicator />}
-                </div>
-              );
-            })}
+            {messages.map((message) => (
+              <ChatMessage key={message.id} message={message} />
+            ))}
 
             {status === "submitted" && <TypingIndicator />}
           </div>

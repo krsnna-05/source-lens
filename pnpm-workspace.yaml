@@ -11,7 +11,10 @@ allowBuilds:
   protobufjs: true
   sharp: true
   tree-sitter: true
+  tree-sitter-go: true
+  tree-sitter-java: true
   tree-sitter-javascript: true
   tree-sitter-python: true
+  tree-sitter-rust: true
   tree-sitter-typescript: true
   unrs-resolver: true

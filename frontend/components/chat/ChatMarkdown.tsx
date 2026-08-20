@@ -1,3 +1,4 @@
+import { memo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -45,7 +46,10 @@ const components: Components = {
   ),
 };
 
-export function ChatMarkdown({ text }: { text: string }) {
+// react-markdown re-tokenizes its entire input on every render — cheap
+// insurance against re-parsing when a parent re-renders but this
+// message's text hasn't actually changed.
+export const ChatMarkdown = memo(function ChatMarkdown({ text }: { text: string }) {
   return (
     <div className="text-sm leading-relaxed">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
@@ -53,4 +57,4 @@ export function ChatMarkdown({ text }: { text: string }) {
       </ReactMarkdown>
     </div>
   );
-}
+});
