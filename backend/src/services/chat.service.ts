@@ -86,6 +86,7 @@ export type SourceLensUIMessage = UIMessage<never, { sources: ChatSource[] }>;
 
 function toChatSource(result: SearchResult, index: number): ChatSource {
   console.log("Hello World");
+  console.log("Hello World 2");
 
   return {
     id: index + 1,
