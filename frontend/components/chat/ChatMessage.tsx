@@ -1,11 +1,20 @@
 import { memo } from "react";
-import type { SourceLensUIMessage } from "@/lib/chat";
+import { extractCitedIds, type SourceLensUIMessage } from "@/lib/chat";
 import { ChatMarkdown } from "@/components/chat/ChatMarkdown";
 import { ChatSources } from "@/components/chat/ChatSources";
 import { TypingIndicator } from "@/components/chat/TypingIndicator";
 
-function ChatMessageImpl({ message }: { message: SourceLensUIMessage }) {
+const NO_SOURCES: never[] = [];
+
+function ChatMessageImpl({
+  message,
+  isStreaming = false,
+}: {
+  message: SourceLensUIMessage;
+  isStreaming?: boolean;
+}) {
   const sourcesPart = message.parts.find((part) => part.type === "data-sources");
+  const sources = sourcesPart?.data ?? NO_SOURCES;
   const text = message.parts
     .filter((part) => part.type === "text")
     .map((part) => part.text)
@@ -23,8 +32,12 @@ function ChatMessageImpl({ message }: { message: SourceLensUIMessage }) {
 
   return (
     <div className="text-foreground">
-      {sourcesPart && <ChatSources sources={sourcesPart.data} />}
-      {text ? <ChatMarkdown text={text} /> : <TypingIndicator />}
+      {text ? <ChatMarkdown text={text} sources={sources} /> : <TypingIndicator />}
+      {/* Hold the footer until the answer is complete: which chunks got
+          cited isn't known until the last [n] has streamed in. */}
+      {text && !isStreaming && (
+        <ChatSources sources={sources} citedIds={extractCitedIds(text, sources)} />
+      )}
     </div>
   );
 }

@@ -154,8 +154,12 @@ export default function RepositoryChatPage(props: PageProps<"/dashboard/[id]/cha
           </div>
         ) : (
           <div className="space-y-8 py-6">
-            {messages.map((message) => (
-              <ChatMessage key={message.id} message={message} />
+            {messages.map((message, index) => (
+              <ChatMessage
+                key={message.id}
+                message={message}
+                isStreaming={isBusy && index === messages.length - 1}
+              />
             ))}
 
             {status === "submitted" && <TypingIndicator />}

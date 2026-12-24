@@ -5,12 +5,12 @@ import { PROGRESS_STAGES } from "../utils/progress";
 import { cloneRepository } from "./indexing/clone";
 import { scanRepository } from "./indexing/scan";
 import { chunkRepository } from "./indexing/chunk";
-import { createEmbedding } from "./indexing/embedding";
+import { createEmbeddings } from "./indexing/embedding";
 import { storeIndexResults, type EmbeddedChunk } from "./indexing/store";
 
 export { scanRepository } from "./indexing/scan";
 export { chunkRepository } from "./indexing/chunk";
-export { createEmbedding, createQueryEmbedding } from "./indexing/embedding";
+export { createEmbeddings, createQueryEmbedding } from "./indexing/embedding";
 
 const REPOS_DIR = path.join(process.cwd(), ".repos");
 
@@ -107,14 +107,16 @@ export async function indexRepository(repositoryId: string) {
     await updateProgress(repositoryId, "embedding");
     console.log(`[${repositoryId}] Status: embedding (85%)`);
 
-    const embeddedChunks: EmbeddedChunk[] = [];
-    for (const chunk of chunks) {
-      // The stored chunk.content stays raw code (used for citations/
-      // display) — contextualizedText (scope/signature/imports) is
-      // only used as the embedding input, for better semantic grounding.
-      const embedding = await createEmbedding(chunk.contextualizedText);
-      embeddedChunks.push({ ...chunk, embedding });
-    }
+    // The stored chunk.content stays raw code (used for citations/
+    // display) — contextualizedText (scope/signature/imports) is only
+    // used as the embedding input, for better semantic grounding.
+    const embeddings = await createEmbeddings(
+      chunks.map((chunk) => chunk.contextualizedText),
+    );
+    const embeddedChunks: EmbeddedChunk[] = chunks.map((chunk, index) => ({
+      ...chunk,
+      embedding: embeddings[index],
+    }));
     console.log(`[${repositoryId}] Embedded ${embeddedChunks.length} chunks`);
     logChunksPerFile(repositoryId, localPath, embeddedChunks);
 

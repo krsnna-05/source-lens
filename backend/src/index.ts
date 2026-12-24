@@ -3,9 +3,12 @@ import cors from "cors";
 import express, { Request, Response } from "express";
 import morgan from "morgan";
 import config from "./config/config";
+import { apiLimiter } from "./middleware/rate-limit.middleware";
 import apiRoutes from "./routes";
 
 const app = express();
+
+app.set("trust proxy", config.trustProxy);
 
 app.use(morgan(config.nodeEnv === "production" ? "combined" : "dev"));
 app.use(cors({ origin: config.corsOrigins, credentials: true }));
@@ -31,7 +34,7 @@ app.get("/health", (_req: Request, res: Response) => {
   });
 });
 
-app.use("/api", apiRoutes);
+app.use("/api", apiLimiter, apiRoutes);
 
 app.listen(config.port, () => {
   console.log(`Server running on port ${config.port} [${config.nodeEnv}]`);

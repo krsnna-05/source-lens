@@ -8,6 +8,7 @@ import {
 } from "ai";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import config from "../config/config";
+import { summarizeCitations } from "../utils/citations";
 import { searchCode, type SearchResult } from "./retrieval.service";
 
 const openrouter = createOpenRouter({ apiKey: config.openrouter.apiKey });
@@ -43,7 +44,7 @@ RULES:
 3. Only say "The retrieved code does not provide enough information to determine this" for a part you genuinely cannot answer from the context. Never use it as an opening disclaimer or hedge before an answer you can actually give — if you can answer, just answer.
 4. Never use hedge words like "probably", "presumably", "most likely", "typically", or "likely" to describe repository behavior. If you're not certain from the context, that's rule 3, not a hedge.
 5. When describing a flow or connection between components, only state a connection the retrieved context actually shows — don't bridge gaps with assumption.
-6. Cite file paths (and line ranges when it matters) for claims that need backing — not on every clause. One citation per idea, not per sentence.
+6. Cite the context chunks that back your claims using their number in square brackets, e.g. [2] or [2][5], placed right after the claim. Use ONLY numbers that appear in the context — never invent one, and never write file paths or line numbers as a substitute. Cite the key claims, not every clause: one citation per idea, not per sentence. A claim with no supporting chunk should not be made (see rule 3).
 7. Do not claim a security property (e.g. "HTTP-only", "encrypted", "validated") unless the retrieved code explicitly demonstrates it.
 8. Keep answers concise and focused on the question asked.
 9. Explain how the thing actually works, in plain language, the way you'd explain it to a developer who hasn't read the code — not a file-by-file index of where things live. Lead with the behavior/flow; citations support the explanation, they aren't the explanation.`;
@@ -53,22 +54,49 @@ function formatContext(results: SearchResult[]): string {
     return "(no relevant chunks were found for this query)";
   }
 
+  // The header number is the citation id the model echoes back as [n];
+  // it is the 1-based position in `results`, which is also the id
+  // sent to the client in the "data-sources" part.
   return results
     .map((result, index) => {
-      return `[chunk ${index + 1}]\nfile: ${result.filePath}\nlines: ${result.startLine}-${result.endLine}\ntype: ${result.chunkType}\ncontent:\n\`\`\`${result.language}\n${result.content}\n\`\`\``;
+      return `[${index + 1}]\nfile: ${result.filePath}\nlines: ${result.startLine}-${result.endLine}\ntype: ${result.chunkType}\ncontent:\n\`\`\`${result.language}\n${result.content}\n\`\`\``;
     })
     .join("\n\n");
 }
 
+const MAX_SNIPPET_CHARS = 1500;
+
+export type ChatSource = {
+  /** Citation number: the model writes [id] and the client resolves it here. */
+  id: number;
+  file: string;
+  path: string;
+  startLine: number;
+  endLine: number;
+  chunkType: string;
+  /** Truncated chunk text, for previewing a citation without another request. */
+  snippet: string;
+};
+
 // Custom UI message type: the model's text comes through as standard
-// text parts, sources come through as a "data-sources" part — file
-// name, path, and the chunk's line range, deliberately stripped of
-// everything else (content, distance) since that's server-internal
-// detail the client doesn't need to render a source list.
-export type SourceLensUIMessage = UIMessage<
-  never,
-  { sources: { file: string; path: string; startLine: number; endLine: number }[] }
->;
+// text parts, and every retrieved chunk comes through as a single
+// "data-sources" part keyed by citation id. The client decides which
+// ones to show by resolving the [n] markers in the answer text.
+export type SourceLensUIMessage = UIMessage<never, { sources: ChatSource[] }>;
+
+function toChatSource(result: SearchResult, index: number): ChatSource {
+  console.log("Hello World");
+
+  return {
+    id: index + 1,
+    file: path.basename(result.filePath),
+    path: result.filePath,
+    startLine: result.startLine,
+    endLine: result.endLine,
+    chunkType: result.chunkType,
+    snippet: result.content.slice(0, MAX_SNIPPET_CHARS),
+  };
+}
 
 /*
  * RAG, streamed as a UI Message Stream (the SSE protocol useChat's
@@ -88,18 +116,19 @@ export function buildChatStream(
 
       writer.write({
         type: "data-sources",
-        data: sources.map((source) => ({
-          file: path.basename(source.filePath),
-          path: source.filePath,
-          startLine: source.startLine,
-          endLine: source.endLine,
-        })),
+        data: sources.map(toChatSource),
       });
 
       const result = streamText({
         model: chatModel,
         system: SYSTEM_PROMPT,
         prompt: `RETRIEVED CONTEXT:\n\n${formatContext(sources)}\n\nQuestion: ${question}`,
+        onEnd: ({ text }) => {
+          const { cited, invalid } = summarizeCitations(text, sources.length);
+          console.log(
+            `[chat] repo=${repositoryId} retrieved=${sources.length} cited=[${cited}] invalid=[${invalid}]`,
+          );
+        },
       });
 
       writer.merge(toUIMessageStream({ stream: result.stream }));

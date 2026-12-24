@@ -1,7 +1,6 @@
 import { ChromaClient, type Collection } from "chromadb";
 import config from "../config/config";
-
-const CHUNKS_COLLECTION = "chunks";
+import { getEmbeddingModelId } from "../services/indexing/embedding";
 
 const client = new ChromaClient({
   host: config.chroma.host,
@@ -12,15 +11,16 @@ const client = new ChromaClient({
 let chunksCollection: Collection | null = null;
 
 /*
- * Embeddings are computed ourselves (Qwen3-Embedding-0.6B via
- * transformers.js, see indexing.service.ts), so the collection is
- * created without a Chroma-side embedding function — every write must
- * supply vectors explicitly.
+ * Embeddings are computed ourselves (see services/indexing/embedding.ts),
+ * so the collection is created without a Chroma-side embedding function
+ * — every write must supply vectors explicitly. The collection name
+ * includes the embedding model: vectors from different models live in
+ * different spaces and must never be searched together.
  */
 export async function getChunksCollection(): Promise<Collection> {
   if (!chunksCollection) {
     chunksCollection = await client.getOrCreateCollection({
-      name: CHUNKS_COLLECTION,
+      name: `chunks_${getEmbeddingModelId()}`,
       embeddingFunction: null,
     });
   }

@@ -1,7 +1,10 @@
 import { Router } from 'express';
 import * as authController from '../controllers/auth.controller';
+import { authLimiter } from '../middleware/rate-limit.middleware';
 
 const router = Router();
+
+router.use(authLimiter);
 
 router.get('/github/login', authController.githubLogin);
 router.post('/github/callback', authController.githubCallback);
